@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Amigo invisible</title>
+<style>
+:root{--bg:#fbf7f2;--card:#fff;--tx:#2b2420;--mu:#7a6e66;--ac:#c0392b;--ac2:#fde8e4;--bd:#eadfd6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1816;--card:#27211e;--tx:#f3ebe5;--mu:#a99d94;--ac:#ff7a66;--ac2:#3a2420;--bd:#3a322d}}
+:root[data-theme="dark"]{--bg:#1c1816;--card:#27211e;--tx:#f3ebe5;--mu:#a99d94;--ac:#ff7a66;--ac2:#3a2420;--bd:#3a322d}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:8px 0 2px}
+p.sub{color:var(--mu);margin:0 0 14px}
+.tabs{display:flex;gap:6px;margin-bottom:14px}
+.tabs button{flex:1;padding:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:17px;margin:0 0 8px}
+input[type=text]{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:8px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--tx);font:inherit;cursor:pointer}
+.chip.on{background:var(--ac2);border-color:var(--ac);color:var(--ac);font-weight:600}
+.chip:disabled{opacity:.4}
+.btn{width:100%;padding:12px;border:0;border-radius:10px;background:var(--ac);color:#fff;font:inherit;font-weight:700;cursor:pointer;margin-top:8px}
+.btn.alt{background:var(--bg);color:var(--tx);border:1px solid var(--bd)}
+.btn:disabled{opacity:.5}
+.wish{margin-top:10px}
+.wish label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+.person{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--bd)}
+.person:first-of-type{border-top:0}
+.person .nm{font-weight:600}
+.tag{font-size:12px;color:var(--mu)}
+.msg{color:var(--mu);font-size:14px;margin:6px 0 0}
+.ok{color:#2e8b57}
+.gift li{margin-bottom:6px}
+.note{font-size:13px;color:var(--mu);margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>🎁 Amigo invisible</h1>
+<p class="sub">Elegí tus 3 categorías, contá qué te gustaría y después sorteá a quién regalarle.</p>
+<a id="wa" class="btn" style="display:block;text-align:center;text-decoration:none;background:#25D366;color:#073b1b;margin:0 0 14px" target="_blank" rel="noopener" href="#">💬 Compartir por WhatsApp</a>
+<div class="tabs"><button id="t1" class="on">1. Mis deseos</button><button id="t2">2. A quién regalo</button></div>
+<div id="v1"></div>
+<div id="v2" hidden></div>
+<p class="note">Nadie ve quién eligió a quién: solo vos sabés a quién le regalás.</p>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script>
+/* ====== PEGÁ ACÁ TU CONFIG DE FIREBASE (ver guía) ====== */
+const firebaseConfig={
+  apiKey:"AIzaSyA3hyI2-stcxScnFTj_J7UMCgduxAMpFUg",
+  authDomain:"amigo-2aad5.firebaseapp.com",
+  projectId:"amigo-2aad5",
+  appId:"1:1060020951892:web:9e828669196340b34e06c1"
+};
+const MIN_PARTICIPANTES=6;
+/* ======================================================= */
+const CATS=["Hogar y decoración","Cocina","Libros","Tecnología","Ropa y accesorios","Belleza y cuidado","Deportes","Juegos y pasatiempos","Café, té y bebidas","Plantas y jardín","Arte y manualidades","Experiencias"];
+const $=id=>document.getElementById(id);
+let db=null,myId=null,profiles={},taken={},myProfile=null,myPick=null,draft={name:"",cats:[],wishes:{}},tab=1,first=true;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+$("wa").href="https://wa.me/?text="+encodeURIComponent("🎁 ¡Sumate a nuestro amigo invisible! Entrá acá y completá tus deseos: "+location.href.split("#")[0]);
+
+function show(t){tab=t;$("v1").hidden=t!==1;$("v2").hidden=t!==2;$("t1").className=t===1?"on":"";$("t2").className=t===2?"on":"";}
+$("t1").onclick=()=>show(1);$("t2").onclick=()=>show(2);
+
+function render1(){
+  const d=draft;
+  let h='<div class="card"><h2>Tu nombre</h2><input type="text" id="nm" maxlength="40" placeholder="Cómo te van a ver los demás" value="'+esc(d.name)+'"></div>';
+  h+='<div class="card"><h2>Elegí 3 categorías ('+d.cats.length+'/3)</h2><div class="chips">';
+  CATS.forEach(c=>{const on=d.cats.includes(c);h+='<button class="chip'+(on?' on':'')+'" data-c="'+esc(c)+'"'+(!on&&d.cats.length>=3?' disabled':'')+'>'+esc(c)+'</button>';});
+  h+='</div></div>';
+  if(d.cats.length){h+='<div class="card"><h2>¿Qué piezas querés en cada una?</h2>';
+    d.cats.forEach(c=>{h+='<div class="wish"><label>'+esc(c)+'</label><input type="text" maxlength="120" data-w="'+esc(c)+'" placeholder="Ej: una lámpara de mesa, tonos cálidos" value="'+esc(d.wishes[c]||"")+'"></div>';});
+    h+='</div>';}
+  h+='<button class="btn" id="save"'+(d.cats.length===3&&d.name.trim()?'':' disabled')+'>Guardar mis deseos</button><p class="msg" id="m1">'+(myProfile?'<span class="ok">Ya estás anotado/a. Podés editar cuando quieras.</span>':'')+'</p>';
+  $("v1").innerHTML=h;
+  $("nm").oninput=e=>{d.name=e.target.value;$("save").disabled=!(d.cats.length===3&&d.name.trim());};
+  document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{const c=b.dataset.c;const i=d.cats.indexOf(c);if(i>=0)d.cats.splice(i,1);else if(d.cats.length<3)d.cats.push(c);render1();});
+  document.querySelectorAll("[data-w]").forEach(i=>i.oninput=e=>{d.wishes[i.dataset.w]=e.target.value;});
+  $("save").onclick=save;
+}
+async function save(){
+  const d=draft,w={};d.cats.forEach(c=>w[c]=(d.wishes[c]||"").trim());
+  $("save").disabled=true;
+  try{await db.collection("profiles").doc(myId).set({name:d.name.trim(),cats:d.cats,wishes:w});$("m1").innerHTML='<span class="ok">¡Guardado! Ahora andá a "A quién regalo".</span>';}
+  catch(e){console.error(e);$("m1").textContent="No se pudo guardar. Probá de nuevo.";$("save").disabled=false;}
+}
+
+function render2(){
+  if(!myProfile){$("v2").innerHTML='<div class="card"><p class="msg">Primero completá y guardá tus deseos en la pestaña 1.</p></div>';return;}
+  if(myPick&&profiles[myPick]){
+    const p=profiles[myPick];
+    let h='<div class="card"><h2>Le regalás a: '+esc(p.name)+'</h2><ul class="gift">';
+    (p.cats||[]).forEach(c=>{h+='<li><b>'+esc(c)+'</b>'+(p.wishes&&p.wishes[c]?': '+esc(p.wishes[c]):'')+'</li>';});
+    $("v2").innerHTML=h+'</ul></div>';return;
+  }
+  const others=Object.keys(profiles).filter(id=>id!==myId);
+  const total=others.length+1,ready=total>=MIN_PARTICIPANTES;
+  const avail=ready?others.filter(id=>!taken[id]):[];
+  $("v2").innerHTML='<div class="card"><h2>Sorteo</h2><p class="msg">Participantes anotados: '+total+' de '+MIN_PARTICIPANTES+'. '+(ready?'Se te asigna una persona al azar.':'Cuando estén todos anotados, se habilita el sorteo.')+'</p><button class="btn" id="draw"'+(avail.length?'':' disabled')+'>🎲 Sortear mi amigo invisible</button><p class="msg" id="m2">'+(avail.length?'':(ready?'No quedan personas disponibles.':'Esperando a que se anoten todos.'))+'</p></div>';
+  $("draw").onclick=draw;
+}
+
+async function draw(){
+  const b=$("draw");b.disabled=true;
+  try{
+    const ids=Object.keys(profiles).filter(id=>id!==myId);
+    const tk={};(await db.collection("taken").get()).docs.forEach(d=>tk[d.id]=1);
+    const av=ids.filter(id=>!tk[id]);
+    if(!av.length){$("m2").textContent="No quedan personas disponibles por ahora.";b.disabled=false;return;}
+    const dn={};(await db.collection("drawn").get()).docs.forEach(d=>dn[d.id]=1);
+    // evita dejar al último sorteador sin nadie más que sí mismo
+    const G=Object.keys(profiles).filter(x=>x!==myId&&!dn[x]);
+    const ok=av.filter(c=>{const T2=Object.keys(profiles).filter(x=>!tk[x]&&x!==c);return !(G.length===1&&T2.length===1&&T2[0]===G[0]);});
+    const pool=ok.length?ok:av;
+    const id=pool[Math.floor(Math.random()*pool.length)];
+    // transacción: si alguien lo tomó justo antes, reintenta
+    await db.runTransaction(async tx=>{
+      const ref=db.collection("taken").doc(id);
+      if((await tx.get(ref)).exists)throw new Error("ocupado");
+      tx.set(ref,{t:1});
+      tx.set(db.collection("drawn").doc(myId),{t:1});
+      tx.set(db.collection("picks").doc(myId),{to:id});
+    });
+  }catch(e){
+    console.error(e);
+    $("m2").textContent=e.message==="ocupado"?"Justo lo eligió otra persona. Tocá de nuevo para sortear.":"No se pudo sortear. Probá de nuevo.";
+    b.disabled=false;
+  }
+}
+
+function setupMissing(){
+  $("v1").innerHTML='<div class="card"><h2>Falta configurar Firebase</h2><p class="msg">Pegá tu configuración de Firebase en la parte superior del código (firebaseConfig) y volvé a subir el archivo.</p></div>';
+}
+function fail(msg){$("v1").innerHTML='<div class="card"><h2>No pudimos conectarte</h2><p class="msg">'+esc(msg)+'</p></div>';}
+
+async function init(){
+  render1();render2();
+  if(firebaseConfig.apiKey==="PEGAR_AQUI"){setupMissing();return;}
+  try{
+    firebase.initializeApp(firebaseConfig);
+    const cred=await firebase.auth().signInAnonymously();
+    myId=cred.user.uid;db=firebase.firestore();
+  }catch(e){console.error(e);fail("No se pudo entrar. Revisá tu conexión e intentá de nuevo. (Si sos el organizador: habilitá el acceso Anónimo en Firebase.)");return;}
+  const err=e=>{console.error(e);fail("No se pudieron leer los datos. Revisá las reglas de Firestore.");};
+  db.collection("profiles").onSnapshot(s=>{
+    profiles={};s.docs.forEach(d=>{const x=d.data();if(x&&x.name)profiles[d.id]=x;});
+    myProfile=profiles[myId]||null;
+    if(first&&myProfile)draft={name:myProfile.name,cats:(myProfile.cats||[]).slice(),wishes:Object.assign({},myProfile.wishes)};
+    first=false;
+    if(!(document.activeElement&&document.activeElement.tagName==="INPUT"&&tab===1))render1();
+    render2();
+  },err);
+  db.collection("taken").onSnapshot(s=>{taken={};s.docs.forEach(d=>taken[d.id]=1);render2();},err);
+  db.collection("picks").doc(myId).onSnapshot(s=>{myPick=s.exists?s.data().to:null;render2();},err);
+}
+init();
+</script>
+</body>
+</html>
